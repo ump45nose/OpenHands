@@ -10,7 +10,11 @@ import {
 } from "#/api/mcp-health/mcp-health-store";
 import { useDeleteMcpServer } from "#/hooks/mutation/use-delete-mcp-server";
 import type { MCPServerConfig } from "#/types/mcp-server";
-import { getMcpServerHealthKey } from "#/utils/mcp-server-health-key";
+import { getActiveBackend } from "#/api/backend-registry/active-store";
+import {
+  getMcpServerHealthKey,
+  getMcpServerHealthScope,
+} from "#/utils/mcp-server-health-key";
 
 const createWrapper = () => {
   const queryClient = new QueryClient({
@@ -62,7 +66,10 @@ describe("useDeleteMcpServer", () => {
       name: "github",
       url: "https://github.example/mcp",
     };
-    const key = getMcpServerHealthKey(target);
+    const key = getMcpServerHealthKey(
+      getMcpServerHealthScope(getActiveBackend().backend),
+      target,
+    );
     setMcpServerHealth(key, {
       status: "healthy",
       verification: "verified",

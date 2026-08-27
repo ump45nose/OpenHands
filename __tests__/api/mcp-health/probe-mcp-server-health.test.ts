@@ -10,8 +10,29 @@ import {
   seedMcpServerHealth,
 } from "#/api/mcp-health/probe-mcp-server-health";
 import McpService from "#/api/mcp-service/mcp-service.api";
-import type { ExtendedMCPTestResponse, MCPServerConfig } from "#/types/mcp-server";
-import { getMcpServerHealthKey } from "#/utils/mcp-server-health-key";
+import type {
+  ExtendedMCPTestResponse,
+  MCPServerConfig,
+} from "#/types/mcp-server";
+import {
+  getMcpServerHealthKey,
+  type McpServerHealthScope,
+} from "#/utils/mcp-server-health-key";
+
+const BACKEND_A: McpServerHealthScope = {
+  backendId: "backend-a",
+  connectionRevision: 0,
+};
+const BACKEND_B: McpServerHealthScope = {
+  backendId: "backend-b",
+  connectionRevision: 0,
+};
+
+/** Build a scoped key for the fixture server. */
+const healthKey = (
+  server: MCPServerConfig,
+  scope: McpServerHealthScope = BACKEND_A,
+): string => getMcpServerHealthKey(scope, server);
 
 /** Matches the catalog `github` entry, so the `get_me` probe spec applies. */
 const GITHUB: MCPServerConfig = {
@@ -114,9 +135,9 @@ describe("probeMcpServerHealth", () => {
         resolveProbe = resolve;
       }),
     );
-    const key = getMcpServerHealthKey(CUSTOM);
+    const key = healthKey(CUSTOM);
 
-    const probe = probeMcpServerHealth(CUSTOM);
+    const probe = probeMcpServerHealth(BACKEND_A, CUSTOM);
     expect(getMcpHealthSnapshot()[key]).toMatchObject({ status: "checking" });
 
     resolveProbe({ ok: true, tools: ["a", "b"] });
@@ -134,10 +155,39 @@ describe("probeMcpServerHealth", () => {
       new Error("network down"),
     );
 
-    await probeMcpServerHealth(CUSTOM);
+    await probeMcpServerHealth(BACKEND_A, CUSTOM);
 
-    expect(getMcpHealthSnapshot()[getMcpServerHealthKey(CUSTOM)]).toMatchObject(
-      { status: "failed", kind: "unknown", error: "network down" },
+    expect(getMcpHealthSnapshot()[healthKey(CUSTOM)]).toMatchObject({
+      status: "failed",
+      kind: "unknown",
+      error: "network down",
+    });
+  });
+
+  it("keeps a delayed probe result in the backend scope where it started", async () => {
+    let resolveProbe!: (value: ExtendedMCPTestResponse) => void;
+    vi.spyOn(McpService, "testServer").mockReturnValue(
+      new Promise((resolve) => {
+        resolveProbe = resolve;
+      }),
+    );
+    const backendBVerdict = {
+      status: "failed",
+      kind: "credentials",
+      error: "backend B token rejected",
+      checkedAt: 1,
+    } as const;
+    setMcpServerHealth(healthKey(CUSTOM, BACKEND_B), backendBVerdict);
+
+    const probe = probeMcpServerHealth(BACKEND_A, CUSTOM);
+    resolveProbe({ ok: true, tools: ["a"] });
+    await probe;
+
+    expect(getMcpHealthSnapshot()[healthKey(CUSTOM)]).toMatchObject({
+      status: "healthy",
+    });
+    expect(getMcpHealthSnapshot()[healthKey(CUSTOM, BACKEND_B)]).toEqual(
+      backendBVerdict,
     );
   });
 });
@@ -148,11 +198,23 @@ describe("seedMcpServerHealth", () => {
   });
 
   it("publishes the saved server's health from its pre-save test result", () => {
-    seedMcpServerHealth(CUSTOM, { ok: true, tools: ["a"] }, []);
+    seedMcpServerHealth(BACKEND_A, CUSTOM, { ok: true, tools: ["a"] }, []);
 
-    expect(getMcpHealthSnapshot()[getMcpServerHealthKey(CUSTOM)]).toMatchObject(
-      { status: "healthy" },
-    );
+    expect(getMcpHealthSnapshot()[healthKey(CUSTOM)]).toMatchObject({
+      status: "healthy",
+    });
+  });
+
+  it("starts unchecked after the backend connection revision changes", () => {
+    seedMcpServerHealth(BACKEND_A, CUSTOM, { ok: true, tools: ["a"] }, []);
+    const nextRevision = { ...BACKEND_A, connectionRevision: 1 };
+
+    expect(getMcpHealthSnapshot()[healthKey(CUSTOM)]).toMatchObject({
+      status: "healthy",
+    });
+    expect(
+      getMcpHealthSnapshot()[healthKey(CUSTOM, nextRevision)],
+    ).toBeUndefined();
   });
 
   it("skips seeding when another installed server shares the health key", () => {
@@ -164,16 +226,15 @@ describe("seedMcpServerHealth", () => {
       error: "bad token",
       checkedAt: 1,
     } as const;
-    setMcpServerHealth(getMcpServerHealthKey(GITHUB), existingVerdict);
+    setMcpServerHealth(healthKey(GITHUB), existingVerdict);
 
     seedMcpServerHealth(
+      BACKEND_A,
       { ...GITHUB, id: "shttp-9" },
       { ok: true, tools: ["get_me"] },
       [GITHUB],
     );
 
-    expect(getMcpHealthSnapshot()[getMcpServerHealthKey(GITHUB)]).toEqual(
-      existingVerdict,
-    );
+    expect(getMcpHealthSnapshot()[healthKey(GITHUB)]).toEqual(existingVerdict);
   });
 });

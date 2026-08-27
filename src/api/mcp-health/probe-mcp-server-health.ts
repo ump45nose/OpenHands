@@ -5,7 +5,10 @@ import type {
   MCPServerConfig,
 } from "#/types/mcp-server";
 import { getCredentialValidationForServer } from "#/utils/mcp-credential-validation";
-import { getMcpServerHealthKey } from "#/utils/mcp-server-health-key";
+import {
+  getMcpServerHealthKey,
+  type McpServerHealthScope,
+} from "#/utils/mcp-server-health-key";
 import { redactMcpSecrets } from "#/utils/redact-mcp-secrets";
 import {
   beginMcpHealthCheck,
@@ -73,9 +76,12 @@ export function interpretMcpTestResponse(
 
 /** Run the non-mutating connection probe and publish the result. */
 export async function probeMcpServerHealth(
+  scope: McpServerHealthScope,
   server: MCPServerConfig,
 ): Promise<void> {
-  const key = getMcpServerHealthKey(server);
+  // Freeze the key before awaiting network I/O so a backend switch cannot
+  // redirect this probe's eventual result into the newly active backend.
+  const key = getMcpServerHealthKey(scope, server);
   const checkId = beginMcpHealthCheck(key);
   let health: McpServerHealth;
   try {
@@ -93,9 +99,11 @@ export async function probeMcpServerHealth(
  * persist a refreshed `oauth_state`.
  */
 export async function reauthorizeMcpServerHealth(
+  scope: McpServerHealthScope,
   server: MCPServerConfig,
 ): Promise<ExtendedMCPTestResponse | null> {
-  const key = getMcpServerHealthKey(server);
+  // OAuth may outlive a backend switch, so resolve against the captured scope.
+  const key = getMcpServerHealthKey(scope, server);
   const checkId = beginMcpHealthCheck(key);
   try {
     const response = await McpService.authorizeOAuth(server);
@@ -123,12 +131,15 @@ export async function reauthorizeMcpServerHealth(
  * name), the seed is skipped and the new card simply starts "unchecked".
  */
 export function seedMcpServerHealth(
+  scope: McpServerHealthScope,
   server: MCPServerConfig,
   response: ExtendedMCPTestResponse,
   otherServers: MCPServerConfig[],
 ): void {
-  const key = getMcpServerHealthKey(server);
-  if (otherServers.some((other) => getMcpServerHealthKey(other) === key)) {
+  const key = getMcpServerHealthKey(scope, server);
+  if (
+    otherServers.some((other) => getMcpServerHealthKey(scope, other) === key)
+  ) {
     return;
   }
   setMcpServerHealth(key, interpretMcpTestResponse(server, response));

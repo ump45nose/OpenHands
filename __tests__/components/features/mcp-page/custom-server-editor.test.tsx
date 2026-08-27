@@ -10,7 +10,11 @@ import {
   getMcpHealthSnapshot,
   setMcpServerHealth,
 } from "#/api/mcp-health/mcp-health-store";
-import { getMcpServerHealthKey } from "#/utils/mcp-server-health-key";
+import { getActiveBackend } from "#/api/backend-registry/active-store";
+import {
+  getMcpServerHealthKey,
+  getMcpServerHealthScope,
+} from "#/utils/mcp-server-health-key";
 import { MOCK_DEFAULT_USER_SETTINGS } from "#/mocks/handlers";
 import { ActiveBackendProvider } from "#/contexts/active-backend-context";
 import { CustomServerEditor } from "#/components/features/mcp-page/custom-server-editor";
@@ -280,7 +284,10 @@ describe("CustomServerEditor", () => {
       buildSettingsWithMcp(),
     );
     vi.spyOn(SettingsService, "saveSettings").mockResolvedValue(true);
-    const key = getMcpServerHealthKey(EDIT_STDIO_SERVER);
+    const key = getMcpServerHealthKey(
+      getMcpServerHealthScope(getActiveBackend().backend),
+      EDIT_STDIO_SERVER,
+    );
     setMcpServerHealth(key, {
       status: "failed",
       kind: "credentials",

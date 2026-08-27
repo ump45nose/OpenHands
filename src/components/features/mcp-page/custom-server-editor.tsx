@@ -26,6 +26,10 @@ import { cn } from "#/utils/utils";
 import { modalTitleLgClassName } from "#/utils/modal-classes";
 import McpService from "#/api/mcp-service/mcp-service.api";
 import { MCP_RENAME_CREDENTIAL_ERROR } from "#/utils/mcp-config";
+import {
+  getMcpServerHealthScope,
+  type McpServerHealthScope,
+} from "#/utils/mcp-server-health-key";
 
 interface CustomServerEditorProps {
   server: MCPServerConfig;
@@ -91,6 +95,7 @@ export function CustomServerEditor({
   // saved, so publish that result to the card's health entry. On cloud
   // backends the probe is synthetic — never present it as a health verdict.
   const seedSavedServerHealth = (
+    healthScope: McpServerHealthScope,
     serverToSave: MCPServerConfig,
     result: ExtendedMCPTestResponse,
   ) => {
@@ -100,7 +105,7 @@ export function CustomServerEditor({
     const otherServers = isEditing
       ? existingServers.filter((existing) => existing.id !== server.id)
       : existingServers;
-    seedMcpServerHealth(serverToSave, result, otherServers);
+    seedMcpServerHealth(healthScope, serverToSave, result, otherServers);
   };
 
   // Shared error handler so both add and update surface backend errors
@@ -117,6 +122,8 @@ export function CustomServerEditor({
   };
 
   const handleSubmit = (payload: MCPServerConfig) => {
+    // Freeze the backend scope for the complete test/authorize/save chain.
+    const healthScope = getMcpServerHealthScope(backend);
     resetTest();
     setOauthTestResult(null);
     if (payload.auth?.strategy === "oauth2") {
@@ -132,7 +139,7 @@ export function CustomServerEditor({
               }
             : payload;
           const onSaved = () => {
-            seedSavedServerHealth(serverToSave, result);
+            seedSavedServerHealth(healthScope, serverToSave, result);
             onClose();
           };
           if (isEditing) {
@@ -165,7 +172,7 @@ export function CustomServerEditor({
               }
             : payload;
         const onSaved = () => {
-          seedSavedServerHealth(serverToSave, result);
+          seedSavedServerHealth(healthScope, serverToSave, result);
           onClose();
         };
         if (isEditing) {

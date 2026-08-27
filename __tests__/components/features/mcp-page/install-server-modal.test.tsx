@@ -7,7 +7,11 @@ import {
   __resetMcpHealthStoreForTests,
   getMcpHealthSnapshot,
 } from "#/api/mcp-health/mcp-health-store";
-import { getMcpServerHealthKey } from "#/utils/mcp-server-health-key";
+import { getActiveBackend } from "#/api/backend-registry/active-store";
+import {
+  getMcpServerHealthKey,
+  getMcpServerHealthScope,
+} from "#/utils/mcp-server-health-key";
 import { SecretsService } from "#/api/secrets-service";
 import { MOCK_DEFAULT_USER_SETTINGS } from "#/mocks/handlers";
 import { ActiveBackendProvider } from "#/contexts/active-backend-context";
@@ -117,14 +121,17 @@ describe("InstallServerModal", () => {
 
     // Assert: the health store carries the saved config's verdict (the
     // mocked test returns no tool_result, so it proves connectivity only).
-    const expectedKey = getMcpServerHealthKey({
-      id: "irrelevant-for-key",
-      type: "stdio",
-      name: "slack",
-      command: "npx",
-      args: ["-y", "@zencoderai/slack-mcp-server"],
-      env: { SLACK_TEAM_ID: "T01", SLACK_BOT_TOKEN: "xoxb-abc" },
-    });
+    const expectedKey = getMcpServerHealthKey(
+      getMcpServerHealthScope(getActiveBackend().backend),
+      {
+        id: "irrelevant-for-key",
+        type: "stdio",
+        name: "slack",
+        command: "npx",
+        args: ["-y", "@zencoderai/slack-mcp-server"],
+        env: { SLACK_TEAM_ID: "T01", SLACK_BOT_TOKEN: "xoxb-abc" },
+      },
+    );
     await waitFor(() =>
       expect(getMcpHealthSnapshot()[expectedKey]).toMatchObject({
         status: "healthy",

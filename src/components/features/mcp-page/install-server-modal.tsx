@@ -30,6 +30,7 @@ import { makeMcpTestErrorMessage } from "#/utils/mcp-test-error-message";
 import { modalTitleLgClassName } from "#/utils/modal-classes";
 import McpService from "#/api/mcp-service/mcp-service.api";
 import { toMcpServerName } from "#/utils/mcp-server-name";
+import { getMcpServerHealthScope } from "#/utils/mcp-server-health-key";
 
 /**
  * Renders a helperText string as React nodes, converting any `[text](url)`
@@ -236,6 +237,8 @@ export function InstallServerModal({
   };
 
   const submitServer = (payload: MCPServerConfig) => {
+    // Keep the entire async install flow bound to the backend where it began.
+    const healthScope = getMcpServerHealthScope(backend);
     if (payload.auth?.strategy === "oauth2") {
       setIsAuthorizingOAuth(true);
       void McpService.authorizeOAuth(payload)
@@ -255,7 +258,12 @@ export function InstallServerModal({
           addMcpServer(serverToSave, {
             onSuccess: () => {
               if (!isCloudBackend) {
-                seedMcpServerHealth(serverToSave, result, existingServers);
+                seedMcpServerHealth(
+                  healthScope,
+                  serverToSave,
+                  result,
+                  existingServers,
+                );
               }
               displaySuccessToast(t(I18nKey.MCP$INSTALL_SUCCESS));
               setIsFinalizingInstall(true);
@@ -300,7 +308,12 @@ export function InstallServerModal({
         addMcpServer(serverToSave, {
           onSuccess: () => {
             if (!isCloudBackend) {
-              seedMcpServerHealth(serverToSave, result, existingServers);
+              seedMcpServerHealth(
+                healthScope,
+                serverToSave,
+                result,
+                existingServers,
+              );
             }
             displaySuccessToast(t(I18nKey.MCP$INSTALL_SUCCESS));
             setIsFinalizingInstall(true);

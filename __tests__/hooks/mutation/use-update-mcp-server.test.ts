@@ -11,7 +11,15 @@ import {
 import { useUpdateMcpServer } from "#/hooks/mutation/use-update-mcp-server";
 import type { MCPServerConfig } from "#/types/mcp-server";
 import { REDACTED_MCP_SECRET_VALUE } from "#/utils/mcp-config";
-import { getMcpServerHealthKey } from "#/utils/mcp-server-health-key";
+import { getActiveBackend } from "#/api/backend-registry/active-store";
+import {
+  getMcpServerHealthKey,
+  getMcpServerHealthScope,
+} from "#/utils/mcp-server-health-key";
+
+/** Return the active backend scope used by the mutation under test. */
+const activeHealthScope = () =>
+  getMcpServerHealthScope(getActiveBackend().backend);
 
 const useSettingsMock = vi.fn();
 vi.mock("#/hooks/query/use-settings", () => ({
@@ -224,7 +232,7 @@ describe("useUpdateMcpServer", () => {
       name: "docs",
       url: "https://docs.example/mcp",
     };
-    const key = getMcpServerHealthKey(server);
+    const key = getMcpServerHealthKey(activeHealthScope(), server);
     setMcpServerHealth(key, {
       status: "healthy",
       verification: "verified",
@@ -249,8 +257,9 @@ describe("useUpdateMcpServer", () => {
       url: "https://docs.example/mcp",
     };
     const newServer: MCPServerConfig = { ...oldServer, name: "reference" };
-    const oldKey = getMcpServerHealthKey(oldServer);
-    const newKey = getMcpServerHealthKey(newServer);
+    const scope = activeHealthScope();
+    const oldKey = getMcpServerHealthKey(scope, oldServer);
+    const newKey = getMcpServerHealthKey(scope, newServer);
     setMcpServerHealth(oldKey, {
       status: "healthy",
       verification: "verified",

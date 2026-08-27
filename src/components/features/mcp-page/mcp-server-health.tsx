@@ -13,6 +13,7 @@ import { displayErrorToast } from "#/utils/custom-toast-handlers";
 import type { MarketplaceEntry } from "#/utils/mcp-marketplace-utils";
 import { makeMcpTestErrorMessage } from "#/utils/mcp-test-error-message";
 import { retrieveAxiosErrorMessage } from "#/utils/retrieve-axios-error-message";
+import { getMcpServerHealthScope } from "#/utils/mcp-server-health-key";
 import { cn } from "#/utils/utils";
 
 interface McpServerHealthSectionProps {
@@ -84,6 +85,9 @@ export function McpServerHealthSection({
   const label = getStatusLabel(t, health);
 
   const handleReauthorize = async () => {
+    // Capture the backend before OAuth begins so a later backend switch cannot
+    // seed the refreshed verdict into a different backend's health bucket.
+    const healthScope = getMcpServerHealthScope(backend);
     const result = await reauthorize();
     if (
       !result?.ok ||
@@ -102,7 +106,8 @@ export function McpServerHealthSection({
       {
         // The update mutation clears this server's health entry; re-seed it
         // from the probe that just succeeded so the verdict survives the save.
-        onSuccess: () => seedMcpServerHealth(serverToSave, result, []),
+        onSuccess: () =>
+          seedMcpServerHealth(healthScope, serverToSave, result, []),
         onError: (err: unknown) =>
           displayErrorToast(
             retrieveAxiosErrorMessage(err as AxiosError) ||

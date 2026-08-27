@@ -3,7 +3,11 @@ import SettingsService from "#/api/settings-service/settings-service.api";
 import { MCPServerConfig } from "#/types/mcp-server";
 import { SETTINGS_QUERY_KEYS } from "#/hooks/query/query-keys";
 import { clearMcpServerHealth } from "#/api/mcp-health/mcp-health-store";
-import { getMcpServerHealthKey } from "#/utils/mcp-server-health-key";
+import { getActiveBackend } from "#/api/backend-registry/active-store";
+import {
+  getMcpServerHealthKey,
+  getMcpServerHealthScope,
+} from "#/utils/mcp-server-health-key";
 
 /**
  * Delete an installed MCP server.
@@ -17,14 +21,18 @@ export function useDeleteMcpServer() {
   const queryClient = useQueryClient();
 
   return useMutation({
-    mutationFn: async (target: MCPServerConfig): Promise<void> => {
+    mutationFn: async (target: MCPServerConfig) => {
+      // Bind cleanup to the backend where deletion started, even if the user
+      // switches backends before the settings request completes.
+      const healthScope = getMcpServerHealthScope(getActiveBackend().backend);
       await SettingsService.deleteMcpServer(target.id);
+      return healthScope;
     },
-    onSuccess: (_data, target) => {
+    onSuccess: (healthScope, target) => {
       // Drop the deleted server's health entry so a later server that
       // happens to produce the same key starts "unchecked" instead of
       // inheriting this one's verdict.
-      clearMcpServerHealth(getMcpServerHealthKey(target));
+      clearMcpServerHealth(getMcpServerHealthKey(healthScope, target));
       queryClient.invalidateQueries({
         queryKey: SETTINGS_QUERY_KEYS.personal(),
       });

@@ -9,8 +9,12 @@ import {
 } from "#/utils/mcp-config";
 import { SETTINGS_QUERY_KEYS } from "#/hooks/query/query-keys";
 import { clearMcpServerHealth } from "#/api/mcp-health/mcp-health-store";
-import { getMcpServerHealthKey } from "#/utils/mcp-server-health-key";
 import { toMcpServerName } from "#/utils/mcp-server-name";
+import { getActiveBackend } from "#/api/backend-registry/active-store";
+import {
+  getMcpServerHealthKey,
+  getMcpServerHealthScope,
+} from "#/utils/mcp-server-health-key";
 
 // @spec MCP-001 — Sparse mutations preserve sibling servers
 export function useUpdateMcpServer() {
@@ -24,7 +28,7 @@ export function useUpdateMcpServer() {
     }: {
       serverId: string;
       server: MCPServerConfig;
-    }): Promise<string> => {
+    }) => {
       const currentConfig =
         settings?.mcp_config ??
         parseMcpConfig(settings?.agent_settings?.mcp_config);
@@ -32,7 +36,10 @@ export function useUpdateMcpServer() {
       if (!previous) {
         throw new Error(`MCP server "${serverId}" no longer exists.`);
       }
-      const previousHealthKey = getMcpServerHealthKey({
+      // Capture scope before the async settings write so onSuccess clears only
+      // the backend whose server was actually updated.
+      const healthScope = getMcpServerHealthScope(getActiveBackend().backend);
+      const previousHealthKey = getMcpServerHealthKey(healthScope, {
         id: serverId,
         type:
           previous.transport === "stdio"
@@ -62,21 +69,23 @@ export function useUpdateMcpServer() {
         await SettingsService.patchMcpConfig(
           buildRenameMcpConfigPatch(serverId, nextKey, previous, server),
         );
-        return previousHealthKey;
+        return { previousHealthKey, healthScope };
       }
 
       await SettingsService.patchMcpServer(
         serverId,
         buildMcpServerPatch(previous, server),
       );
-      return previousHealthKey;
+      return { previousHealthKey, healthScope };
     },
-    onSuccess: (previousHealthKey, variables) => {
+    onSuccess: ({ previousHealthKey, healthScope }, variables) => {
       // The stored config changed, so any prior health verdict for it is
       // stale. This hook-level reset runs before the caller's onSuccess,
       // letting save flows re-seed from their fresh pre-save test result.
       clearMcpServerHealth(previousHealthKey);
-      clearMcpServerHealth(getMcpServerHealthKey(variables.server));
+      clearMcpServerHealth(
+        getMcpServerHealthKey(healthScope, variables.server),
+      );
       queryClient.invalidateQueries({
         queryKey: SETTINGS_QUERY_KEYS.personal(),
       });

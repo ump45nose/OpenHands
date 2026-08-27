@@ -1,7 +1,21 @@
 import { describe, expect, it } from "vitest";
 import type { MCPServerConfig } from "#/types/mcp-server";
 import { REDACTED_MCP_SECRET_VALUE } from "#/utils/mcp-config";
-import { getMcpServerHealthKey } from "#/utils/mcp-server-health-key";
+import {
+  getMcpServerHealthKey,
+  type McpServerHealthScope,
+} from "#/utils/mcp-server-health-key";
+
+const BACKEND_A: McpServerHealthScope = {
+  backendId: "backend-a",
+  connectionRevision: 0,
+};
+
+/** Build a key in the default backend scope used by structural-key tests. */
+const healthKey = (
+  server: MCPServerConfig,
+  scope: McpServerHealthScope = BACKEND_A,
+): string => getMcpServerHealthKey(scope, server);
 
 const GITHUB: MCPServerConfig = {
   id: "shttp-0",
@@ -22,9 +36,7 @@ describe("getMcpServerHealthKey", () => {
       auth: { strategy: "api_key", value: REDACTED_MCP_SECRET_VALUE },
     };
 
-    expect(getMcpServerHealthKey(redactedLater)).toBe(
-      getMcpServerHealthKey(GITHUB),
-    );
+    expect(healthKey(redactedLater)).toBe(healthKey(GITHUB));
   });
 
   it("distinguishes same-shaped servers by name", () => {
@@ -32,9 +44,7 @@ describe("getMcpServerHealthKey", () => {
     // `github_1`; their credentials (and health) are independent.
     const second: MCPServerConfig = { ...GITHUB, name: "github_1" };
 
-    expect(getMcpServerHealthKey(second)).not.toBe(
-      getMcpServerHealthKey(GITHUB),
-    );
+    expect(healthKey(second)).not.toBe(healthKey(GITHUB));
   });
 
   it("changes when the structural config changes", () => {
@@ -43,9 +53,7 @@ describe("getMcpServerHealthKey", () => {
       url: "https://other.example.com/mcp",
     };
 
-    expect(getMcpServerHealthKey(movedUrl)).not.toBe(
-      getMcpServerHealthKey(GITHUB),
-    );
+    expect(healthKey(movedUrl)).not.toBe(healthKey(GITHUB));
   });
 
   it("tracks stdio env structure but not env values", () => {
@@ -66,11 +74,25 @@ describe("getMcpServerHealthKey", () => {
       env: { SLACK_BOT_TOKEN: "xoxb-one", SLACK_TEAM_ID: "T01" },
     };
 
-    expect(getMcpServerHealthKey(rotatedToken)).toBe(
-      getMcpServerHealthKey(stdio),
-    );
-    expect(getMcpServerHealthKey(extraEnvVar)).not.toBe(
-      getMcpServerHealthKey(stdio),
-    );
+    expect(healthKey(rotatedToken)).toBe(healthKey(stdio));
+    expect(healthKey(extraEnvVar)).not.toBe(healthKey(stdio));
+  });
+
+  it("isolates identical server structures by backend", () => {
+    const backendB: McpServerHealthScope = {
+      backendId: "backend-b",
+      connectionRevision: 0,
+    };
+
+    expect(healthKey(GITHUB, backendB)).not.toBe(healthKey(GITHUB));
+  });
+
+  it("invalidates health when the backend connection revision changes", () => {
+    const rotatedConnection: McpServerHealthScope = {
+      ...BACKEND_A,
+      connectionRevision: 1,
+    };
+
+    expect(healthKey(GITHUB, rotatedConnection)).not.toBe(healthKey(GITHUB));
   });
 });
